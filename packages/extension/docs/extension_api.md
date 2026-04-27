@@ -2,6 +2,16 @@
 
 Integrate the Page Agent extension into your web app and trigger multi-page browser tasks from page JavaScript.
 
+## Extension Node WebSocket Skill Bridge
+
+This bridge allows the extension to connect to a local Node service and receive commands from external Skill clients.
+
+### Connection Control
+
+- `BRIDGE_MANUAL_CONNECT`: Manually trigger connection/reconnection
+- `bridgeConnectionConfig.autoReconnectEnabled`: Auto-reconnect toggle
+- `bridgeConnectionConfig.periodicReconnectSec`: Periodic reconnect interval (seconds)
+
 ## Installation
 
 ### 1. Install the browser extension
