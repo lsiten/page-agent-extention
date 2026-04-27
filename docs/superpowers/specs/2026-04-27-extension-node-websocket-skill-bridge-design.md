@@ -1,75 +1,76 @@
-# Extension Node WebSocket Skill Bridge Design
+# 扩展 Node WebSocket Skill 桥接设计
 
-## 1. Context
+## 1. 背景
 
-This design defines a production-grade architecture where:
+本设计定义一套生产级架构，满足以下约束：
 
-- The browser extension acts as a browser operation engine.
-- A local Node server is the single orchestration hub.
-- External Skill runtime and the extension both connect to that same Node server.
-- User interaction happens in external Agent/Skill runtime, not in extension sidepanel chat.
+- 浏览器扩展作为“浏览器操作执行引擎”。
+- 本地 Node 服务作为唯一编排中枢。
+- 外部 Skill 运行时与扩展都连接到同一个 Node 服务。
+- 用户交互发生在外部 Agent/Skill 侧，而非扩展侧边栏对话。
 
-The scope is explicitly non-MVP and must include reliability, security, observability, and operability.
+本方案为完整方案（非 MVP），必须覆盖可靠性、安全性、可观测性与可运维性。
 
-## 2. Goals
+## 2. 目标
 
-- Provide stable browser automation capability through extension-managed tab/page operations.
-- Enable Skill-driven natural language workflows through Node orchestration.
-- Use extension-initiated connection to Node server.
-- Show extension connection and execution health to users.
-- Ensure deterministic behavior with explicit protocol and error model.
+- 通过扩展内 Tab/页面控制能力，提供稳定的浏览器自动化执行能力。
+- 通过 Node 编排支持 Skill 驱动的自然语言工作流。
+- 采用扩展主动发起到 Node 服务的连接方式。
+- 在扩展中可视化展示连接状态与执行健康度。
+- 通过明确协议与错误模型保证行为可预测、可追踪。
 
-## 3. Non-Goals
+## 3. 非目标
 
-- No direct natural language chat UI in extension sidepanel.
-- No MCP dependency in this architecture.
-- No silent best-effort execution without traceability.
+- 不提供扩展侧边栏自然语言聊天入口。
+- 不依赖 MCP。
+- 不允许无追踪的“尽力而为”静默执行。
+- 不保留扩展侧 LLM 运行时、LLM 配置 UI、扩展内 Prompt 执行链路。
 
-## 4. Architecture Overview
+## 4. 总体架构
 
-### 4.1 Components
+### 4.1 组件
 
-1. Node Orchestrator Server
-- Hosts WebSocket endpoints.
-- Maintains session registry, command routing, and task orchestration.
-- Exposes one logical bus for Skill client and extension client.
+1. Node 编排服务（Node Orchestrator Server）
+- 承载 WebSocket 端点。
+- 维护会话注册、命令路由、任务编排。
+- 为 Skill 客户端与扩展客户端提供统一逻辑总线。
 
-2. Skill Client
-- Converts natural language intent into structured command plans.
-- Connects to Node server over WebSocket and submits task/step commands.
+2. Skill 客户端（Skill Client）
+- 将自然语言意图转换为结构化命令计划。
+- 通过 WebSocket 连接 Node 服务并提交任务/步骤指令。
 
-3. Extension Bridge Client (background service worker)
-- Initiates and maintains WebSocket connection to Node server.
-- Authenticates, heartbeats, receives commands, and returns results/events.
+3. 扩展桥接客户端（Extension Bridge Client，运行于 background service worker）
+- 主动建立并维持到 Node 服务的 WebSocket 连接。
+- 负责认证、心跳、接收命令、返回结果/事件。
 
-4. Extension Execution Engine
-- Routes command actions to existing tab/page controllers.
-- Enforces queue, timeout, retry, cancellation, and idempotency.
+4. 扩展执行引擎（Extension Execution Engine）
+- 将命令动作路由到现有 tab/page 控制器。
+- 强制执行队列、超时、重试、取消、幂等等策略。
 
-5. Extension Status UI
-- Uses action badge + popup status page.
-- Displays connection state, active task state, latest failures, and diagnostics shortcuts.
+5. 扩展状态 UI（Extension Status UI）
+- 使用 action badge + popup 状态页。
+- 展示连接状态、任务状态、最近错误、诊断入口。
 
-### 4.2 Data Flow
+### 4.2 数据流
 
-1. Skill sends `task.start` with step plan to Node server.
-2. Node server dispatches step-level `command` to target extension session.
-3. Extension executes against browser via existing controllers.
-4. Extension streams `event` and final `result`.
-5. Node server aggregates and replies to Skill.
+1. Skill 向 Node 服务发送 `task.start`（含步骤计划）。
+2. Node 服务将步骤级 `command` 下发到目标扩展会话。
+3. 扩展通过现有控制器执行浏览器动作。
+4. 扩展回传 `event` 流与最终 `result`。
+5. Node 服务聚合后返回 Skill。
 
-## 5. Protocol Specification
+## 5. 协议规范
 
-### 5.1 Transport and Session
+### 5.1 传输与会话
 
-- Transport: WebSocket.
-- Extension must actively connect to configured Node endpoint.
-- Skill and extension both connect to the same server namespace.
-- Protocol versioning is mandatory (`version` field in every envelope).
+- 传输层：WebSocket。
+- 扩展必须主动连接到配置的 Node 端点。
+- Skill 与扩展连接同一服务命名空间。
+- 所有消息必须带协议版本（`version`）。
 
-### 5.2 Envelope
+### 5.2 消息包络（Envelope）
 
-All messages use:
+所有消息统一结构：
 
 ```json
 {
@@ -84,18 +85,18 @@ All messages use:
 }
 ```
 
-### 5.3 Auth and Pairing
+### 5.3 认证与配对
 
-- First-time pairing:
-  - User generates short-lived pairing code in extension popup.
-  - Node server validates code and binds extension `clientId`.
-- Runtime auth:
-  - Token-based auth with rotation support.
-  - Every message includes signature metadata for anti-tamper and anti-replay.
+- 首次配对：
+  - 用户在扩展 popup 中生成短时有效配对码。
+  - Node 服务校验配对码并绑定扩展 `clientId`。
+- 运行时认证：
+  - 使用可轮换 token。
+  - 每条消息附带签名元信息，用于防篡改与防重放。
 
-### 5.4 Command Contract
+### 5.4 命令契约
 
-Command payload:
+命令载荷：
 
 ```json
 {
@@ -112,7 +113,7 @@ Command payload:
 }
 ```
 
-Result payload:
+结果载荷：
 
 ```json
 {
@@ -124,15 +125,15 @@ Result payload:
 }
 ```
 
-### 5.5 Event Contract
+### 5.5 事件契约
 
-- Lifecycle: `task_started`, `step_started`, `step_finished`, `task_finished`, `task_canceled`
-- Browser: `tab_created`, `tab_switched`, `tab_closed`, `page_loaded`, `dom_updated`
-- System: `connected`, `reconnecting`, `degraded`, `disconnected`, `auth_failed`
+- 生命周期：`task_started`、`step_started`、`step_finished`、`task_finished`、`task_canceled`
+- 浏览器：`tab_created`、`tab_switched`、`tab_closed`、`page_loaded`、`dom_updated`
+- 系统：`connected`、`reconnecting`、`degraded`、`disconnected`、`auth_failed`
 
-### 5.6 Error Model
+### 5.6 错误模型
 
-Error object:
+错误对象：
 
 ```json
 {
@@ -143,18 +144,18 @@ Error object:
 }
 ```
 
-Error categories:
+错误分类：
 
-- Protocol: schema/version/signature failures
-- Auth: pairing/token/authorization failures
-- Operation: invalid action, invalid params, unsupported target page
-- Runtime: timeout, cancellation, transient connection errors
+- 协议错误：schema/version/signature 校验失败
+- 认证错误：配对/token/鉴权失败
+- 操作错误：action 非法、参数非法、页面不支持
+- 运行时错误：超时、取消、瞬时连接故障
 
-## 6. Extension-Side Design
+## 6. 扩展侧设计
 
-### 6.1 Module Layout
+### 6.1 模块布局
 
-Add:
+新增：
 
 - `packages/extension/src/bridge/BridgeClient.ts`
 - `packages/extension/src/bridge/BridgeProtocol.ts`
@@ -163,98 +164,98 @@ Add:
 - `packages/extension/src/bridge/ConnectionStateStore.ts`
 - `packages/extension/src/bridge/Diagnostics.ts`
 
-Integrate into:
+集成到：
 
 - `packages/extension/src/entrypoints/background.ts`
 
-Reuse from existing code:
+复用现有：
 
 - `TabsController.background.ts`
 - `RemotePageController.background.ts`
-- Tab/page operation logic already in extension agent modules
+- 扩展现有 tab/page 操作核心能力
 
-### 6.2 Execution Engine Rules
+### 6.2 执行引擎规则
 
-- Default serial execution to avoid DOM contention.
-- Optional per-tab partition queue for safe parallelization.
-- Strict timeout per command.
-- Retry only for retriable errors.
-- Cancellation token support.
-- Idempotency cache keyed by `idempotencyKey`.
+- 默认串行执行，避免 DOM 竞争。
+- 可选按 tab 分区队列实现安全并行。
+- 每条命令强制超时。
+- 仅对可重试错误执行重试。
+- 支持取消令牌。
+- 基于 `idempotencyKey` 实现幂等缓存。
 
-### 6.3 Connection State Machine
+### 6.3 连接状态机
 
 `idle -> connecting -> authenticating -> healthy -> degraded -> reconnecting -> failed`
 
-Transition rules:
+迁移规则：
 
-- Heartbeat miss threshold enters `degraded`.
-- Exponential backoff reconnect enters `reconnecting`.
-- Auth hard failure enters `failed` and requires user action.
+- 心跳连续丢失进入 `degraded`。
+- 指数退避重连进入 `reconnecting`。
+- 认证硬失败进入 `failed`，需用户介入。
 
-### 6.4 Status Presentation
+### 6.4 状态展示
 
-- Badge colors:
-  - Green: healthy
-  - Yellow: reconnecting/degraded
-  - Red: failed/disconnected
-  - Gray: idle/unconfigured
-- Popup:
-  - endpoint, protocol version, heartbeat age
-  - current task/step summary
-  - last error code/message
-  - actions: reconnect, pause queue, export diagnostics
+- Badge 颜色：
+  - 绿色：healthy
+  - 黄色：reconnecting/degraded
+  - 红色：failed/disconnected
+  - 灰色：idle/unconfigured
+- Popup 信息：
+  - endpoint、协议版本、心跳延迟
+  - 当前任务/步骤摘要
+  - 最近错误码/错误信息
+  - 操作按钮：reconnect、pause queue、export diagnostics
 
-## 7. Node Server Design
+## 7. Node 服务设计
 
-### 7.1 Responsibilities
+### 7.1 职责
 
-- Maintain WebSocket hubs for `skill` and `extension`.
-- Session routing by extension identity and workspace.
-- Validate command schema and policy constraints.
-- Persist trace-oriented audit records.
-- Expose health and metrics endpoints.
+- 维护 `skill` 与 `extension` 双端 WebSocket hub。
+- 按扩展身份与工作空间做会话路由。
+- 校验命令 schema 与策略约束。
+- 持久化 trace 维度审计记录。
+- 暴露健康检查与指标端点。
 
-### 7.2 Routing and Isolation
+### 7.2 路由与隔离
 
-- Logical channels by workspace/user.
-- One extension session can process one active task stream by default.
-- Reject command if target extension session is unavailable.
+- 按 workspace/user 划分逻辑通道。
+- 默认一个扩展会话同一时刻处理一个活动任务流。
+- 目标扩展会话不可用时拒绝命令并返回明确错误。
 
-### 7.3 Orchestration Semantics
+### 7.3 编排语义
 
-- Skill submits task plan with deterministic step list.
-- Server dispatches one step at a time unless policy enables controlled parallelism.
-- Server supports `cancel` propagation and final reconciliation.
+- Skill 提交确定性步骤计划。
+- 默认逐步下发，策略允许时才受控并行。
+- 支持 `cancel` 传播与最终结果归并。
 
-## 8. Skill Runtime Design
+## 8. Skill 运行时设计
 
-- NL input -> structured command plan.
-- Plan must explicitly specify action, params, timeout policy, and fallback.
-- Skill consumes extension events for adaptive next-step decisions.
-- Skill final output includes trace ID for debugging.
+- 自然语言输入 -> 结构化命令计划。
+- 计划必须显式包含动作、参数、超时策略、失败兜底。
+- Skill 消费扩展事件流进行自适应下一步决策。
+- Skill 最终输出必须包含 traceId，便于排查。
 
-## 9. Security Design
+## 9. 安全设计
 
-- Localhost-only endpoint allowed for development.
-- Production endpoint requires TLS.
-- Signed message envelopes and timestamp window checks.
-- Replay protection using `messageId` cache.
-- Action allowlist and parameter policy enforcement.
-- Sensitive data redaction in logs and diagnostics.
+- 开发环境仅允许 localhost 端点。
+- 生产环境强制 TLS。
+- 消息包签名 + 时间窗校验。
+- 基于 `messageId` 缓存防重放。
+- 动作白名单与参数策略强校验。
+- 日志与诊断信息必须脱敏。
 
-## 10. Reliability and Recovery
+## 10. 可靠性与恢复
 
-- Heartbeat interval and miss threshold configurable.
-- Reconnect with exponential backoff + jitter.
-- Resume handshake after reconnect:
-  - extension reports in-flight commands
-  - server reconciles via idempotency keys
-- If state mismatch is detected, force safe task abort with explicit error.
+- 心跳周期与丢失阈值可配置。
+- 指数退避 + 抖动重连。
+- 断线恢复握手（resume）：
+  - 扩展上报 in-flight 命令
+  - 服务端基于幂等键对账
+- 若检测到状态不一致，强制安全中止任务并返回明确错误。
 
-## 11. Observability
+## 11. 可观测性
 
-Metrics:
+指标：
 
 - connection_uptime
 - reconnect_count
@@ -263,77 +264,102 @@ Metrics:
 - command_latency_p50/p95/p99
 - auth_failure_rate
 
-Structured logs:
+结构化日志：
 
-- include `traceId`, `taskId`, `commandId`, `clientId`, `action`, `status`, `errorCode`
+- 必须包含 `traceId`、`taskId`、`commandId`、`clientId`、`action`、`status`、`errorCode`
 
-Diagnostics bundle export:
+诊断包导出：
 
-- extension version, protocol version, connection timeline, redacted logs, queue snapshots
+- 扩展版本、协议版本、连接时间线、脱敏日志、队列快照
 
-## 12. Testing Strategy (Full)
+## 12. 测试策略（完整）
 
-### 12.1 Unit Tests
+### 12.1 单元测试
 
-- protocol validation and version negotiation
-- signature and replay guard logic
-- state machine transitions
-- execution engine queue/timeout/retry/cancel
+- 协议校验与版本协商
+- 签名与防重放逻辑
+- 状态机迁移
+- 执行引擎队列/超时/重试/取消
 
-### 12.2 Integration Tests
+### 12.2 集成测试
 
-- skill -> server -> extension command roundtrip
-- reconnect and resume reconciliation
-- auth rotation and re-auth flows
+- skill -> server -> extension 命令全链路
+- 重连与 resume 对账
+- token 轮换与重新认证
 
-### 12.3 Contract Tests
+### 12.3 契约测试
 
-- schema compatibility across protocol versions
-- backward compatibility checks within support window
+- 协议版本间 schema 兼容性
+- 兼容窗口内向后兼容校验
 
-### 12.4 E2E Tests
+### 12.4 E2E 测试
 
-- real browser tab actions on allowed pages
-- blocked page behavior
-- long-running multi-step task with intermittent disconnections
+- 真实浏览器可操作页面动作验证
+- 禁止页面行为验证
+- 长任务 + 间歇断连场景验证
 
-### 12.5 Security Tests
+### 12.5 安全测试
 
-- invalid signature
-- stale timestamp replay
-- forbidden action/param attempts
-- sensitive log leakage checks
+- 非法签名
+- 过期时间戳重放
+- 越权动作/参数尝试
+- 敏感日志泄露扫描
 
-## 13. Deployment and Operations
+## 13. 部署与运维
 
-- rollout phases: internal -> canary -> general
-- capability flags for high-risk actions (e.g., `execute_javascript`)
-- rollback strategy:
-  - server protocol downgrade path
-  - extension feature flag kill switch
-- runbook:
-  - connection failure triage
-  - auth failure remediation
-  - queue deadlock recovery
+- 发布阶段：internal -> canary -> general
+- 高风险动作（如 `execute_javascript`）采用能力开关
+- 回滚策略：
+  - 服务端协议降级路径
+  - 扩展特性开关熔断
+- 运维 runbook：
+  - 连接故障排查
+  - 认证失败修复
+  - 队列死锁恢复
 
-## 14. Migration Plan from Current Extension UX
+## 14. 从现有扩展 UX 的迁移计划
 
-- Keep sidepanel route for configuration/history display only if needed.
-- Remove sidepanel task input path from primary flow.
-- Move operational status to popup/badge and bridge diagnostics.
-- Preserve existing browser operation controllers as execution backend.
+- 完整移除扩展内聊天/任务输入链路。
+- 完整移除扩展内 LLM 运行时与配置链路。
+- 将运行状态与诊断能力迁移到 popup/badge。
+- 保留并复用现有浏览器操作控制器作为执行后端。
 
-## 15. Open Decisions (Resolved)
+## 15. 源码清理范围（扩展）
 
-- Transport: WebSocket selected.
-- Connection initiator: extension selected.
-- Orchestration hub: single Node server selected.
-- Skill integration: connects to same server and controls browser through structured commands.
+### 15.1 必删项
 
-## 16. Acceptance Criteria
+- 侧边栏聊天执行入口与任务提交路径。
+- 在扩展内实例化 LLM Agent 循环的 hooks/services。
+- 扩展侧 LLM 配置持久化与迁移逻辑。
+- 仅用于 LLM 设置或 Prompt 交互的 UI 面板。
+- 仅用于扩展内自主聊天循环的 Prompt 模板。
 
-- Extension connects and authenticates reliably with visible status.
-- Skill commands execute deterministically with traceable result/error.
-- Recovery from transient disconnect without silent state corruption.
-- Security checks reject unauthorized or replayed messages.
-- Observability is sufficient to diagnose failures without reproducing manually.
+### 15.2 必留项
+
+- 浏览器动作所需的 background tab/page 操作后端。
+- DOM 操作所需的 content/background bridge。
+- 对操作审计仍有价值的 history/log 能力。
+- 与连接、诊断、安全策略相关的设置项。
+
+### 15.3 清理约束
+
+- 不得破坏 bridge command router 依赖的 tab/page 操作契约。
+- 对非 LLM/chat 相关的存储键保留向后兼容迁移。
+- 对移除的 chat/LLM 设置输出明确废弃提示。
+
+## 16. 关键决策（已确认）
+
+- 传输层：WebSocket。
+- 连接发起方：扩展。
+- 编排中枢：单 Node Server。
+- Skill 集成方式：Skill 连接同一 Server，以结构化命令控制浏览器。
+- 扩展 UX：从源码中移除聊天与 LLM 运行链路。
+
+## 17. 验收标准
+
+- 扩展可稳定连接并认证，且状态可见。
+- Skill 命令执行可追踪、结果可复现、错误可定位。
+- 瞬时断连可恢复，且不出现静默状态污染。
+- 未授权与重放消息可被拒绝并记录。
+- 可观测信息足以在不复现场景下完成问题诊断。
+- 扩展源码中不再存在有效的聊天输入流程与 LLM 执行/配置流程。
