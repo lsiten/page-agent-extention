@@ -1,8 +1,7 @@
 import type { BridgeState } from './BridgeProtocol'
 
 export function getBackoffDelayMs(attempt: number): number {
-	const safeAttempt = Math.max(1, Math.floor(attempt))
-	const base = Math.min(30_000, 500 * 2 ** (safeAttempt - 1))
+	const base = Math.min(30_000, 500 * 2 ** Math.max(0, attempt - 1))
 	const jitter = Math.floor(Math.random() * 200)
 	return base + jitter
 }

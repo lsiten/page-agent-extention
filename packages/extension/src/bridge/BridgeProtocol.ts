@@ -37,26 +37,15 @@ export interface BridgeError {
 
 export function isBridgeEnvelope(input: unknown): input is BridgeEnvelope {
 	if (!input || typeof input !== 'object') return false
-	const candidate = input as Record<string, unknown>
+	const x = input as Record<string, unknown>
 	return (
-		typeof candidate.version === 'string' &&
-		typeof candidate.type === 'string' &&
-		typeof candidate.payload !== 'undefined'
+		typeof x.version === 'string' && typeof x.type === 'string' && typeof x.payload !== 'undefined'
 	)
 }
 
 export function toBridgeError(error: unknown): BridgeError {
 	if (error instanceof Error) {
-		return {
-			code: 'BRIDGE_UNKNOWN',
-			message: error.message,
-			retriable: false,
-		}
+		return { code: 'BRIDGE_UNKNOWN', message: error.message, retriable: false }
 	}
-
-	return {
-		code: 'BRIDGE_UNKNOWN',
-		message: String(error),
-		retriable: false,
-	}
+	return { code: 'BRIDGE_UNKNOWN', message: String(error), retriable: false }
 }
