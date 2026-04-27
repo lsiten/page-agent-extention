@@ -7,7 +7,9 @@ export default defineBackground(() => {
 
 	// Initialize bridge runtime
 	const runtime = createBridgeRuntime()
-	void runtime.start()
+	void runtime.start().catch((error) => {
+		console.error('[Background] Failed to start bridge runtime', error)
+	})
 
 	// tab change events
 	setupTabEventsPort()
@@ -23,7 +25,16 @@ export default defineBackground(() => {
 	// message proxy
 	chrome.runtime.onMessage.addListener((message, sender, sendResponse): true | undefined => {
 		if (message?.type === 'BRIDGE_MANUAL_CONNECT') {
-			void runtime.manualConnect().then(() => sendResponse({ ok: true }))
+			void runtime
+				.manualConnect()
+				.then(() => sendResponse({ ok: true }))
+				.catch((error) => {
+					console.error('[Background] Manual connect failed', error)
+					sendResponse({
+						ok: false,
+						error: error instanceof Error ? error.message : 'Unknown error',
+					})
+				})
 			return true
 		} else if (message.type === 'TAB_CONTROL') {
 			return handleTabControlMessage(message, sender, sendResponse)
