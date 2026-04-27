@@ -4,14 +4,8 @@
     "version": "1.8.0",
     "type": "module",
     "workspaces": [
-        "packages/page-controller",
-        "packages/ui",
-        "packages/llms",
-        "packages/core",
-        "packages/page-agent",
-        "packages/mcp",
         "packages/extension",
-        "packages/website"
+        "packages/skills/extension-bridge"
     ],
     "description": "AI-powered UI agent for web applications",
     "author": "Simon<gaomeng1900>",
@@ -28,6 +22,7 @@
         "start": "npm run dev --workspace=@page-agent/website",
         "dev:ext": "npm run dev -w @page-agent/ext",
         "dev:demo": "npm run dev:demo --workspace=page-agent",
+        "bridge:server": "node packages/skills/extension-bridge/scripts/bridge-server.js",
         "build": "node scripts/build.js",
         "build:libs": "node scripts/build-libs.js",
         "build:website": "npm run build:website --workspace=@page-agent/website",
