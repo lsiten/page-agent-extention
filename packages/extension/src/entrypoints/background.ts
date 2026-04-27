@@ -1,15 +1,18 @@
 import { handlePageControlMessage } from '@/agent/RemotePageController.background'
 import { handleTabControlMessage, setupTabEventsPort } from '@/agent/TabsController.background'
+import { createBridgeRuntime } from '@/bridge/BridgeRuntime'
 
 export default defineBackground(() => {
 	console.log('[Background] Service Worker started')
 
-	// tab change events
+	// Initialize bridge runtime
+	const runtime = createBridgeRuntime()
+	void runtime.start()
 
+	// tab change events
 	setupTabEventsPort()
 
 	// generate user auth token
-
 	chrome.storage.local.get('PageAgentExtUserAuthToken').then((result) => {
 		if (result.PageAgentExtUserAuthToken) return
 
@@ -18,9 +21,11 @@ export default defineBackground(() => {
 	})
 
 	// message proxy
-
 	chrome.runtime.onMessage.addListener((message, sender, sendResponse): true | undefined => {
-		if (message.type === 'TAB_CONTROL') {
+		if (message?.type === 'BRIDGE_MANUAL_CONNECT') {
+			void runtime.manualConnect().then(() => sendResponse({ ok: true }))
+			return true
+		} else if (message.type === 'TAB_CONTROL') {
 			return handleTabControlMessage(message, sender, sendResponse)
 		} else if (message.type === 'PAGE_CONTROL') {
 			return handlePageControlMessage(message, sender, sendResponse)
@@ -31,7 +36,6 @@ export default defineBackground(() => {
 	})
 
 	// external messages (from localhost launcher page via externally_connectable)
-
 	chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
 		if (message.type === 'OPEN_HUB') {
 			openOrFocusHubTab(message.wsPort).then(() => {
@@ -43,7 +47,6 @@ export default defineBackground(() => {
 	})
 
 	// setup
-
 	chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {})
 })
 
