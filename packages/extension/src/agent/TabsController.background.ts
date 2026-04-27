@@ -47,10 +47,10 @@ export async function executeTabAction(action: TabAction, payload: any): Promise
 			debug('switch_to_tab', payload)
 			const tabId = Number(payload.tabId)
 			const tab = await chrome.tabs.update(tabId, { active: true })
-			if (typeof tab.windowId === 'number') {
+			if (tab && typeof tab.windowId === 'number') {
 				await chrome.windows.update(tab.windowId, { focused: true })
 			}
-			return { success: true, tabId: tab.id }
+			return { success: true, tabId: tab?.id }
 		}
 
 		case 'create_tab_group': {
