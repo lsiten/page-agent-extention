@@ -11,7 +11,77 @@ The Extension Bridge skill enables browser automation through the Page Agent Chr
 
 **Core principle:** Send structured commands over WebSocket → Extension executes → Get back structured results.
 
-**REQUIRED:** The Page Agent extension must be installed and connected to the WebSocket server before using this skill.
+**Auto-start behavior:** Skill auto-detects, auto-starts server, and auto-connects extension. No manual setup needed.
+
+## Skill Entry Flow (MANDATORY)
+
+**Before ANY command is sent, ALWAYS run this full flow:**
+
+```
+┌───────────────────────────────────────────┐
+│ Start                                   │
+└───────────────────────────────────────────┘
+            │
+            ▼
+┌───────────────────────────────────────────┐
+│ 1. Check if extension is installed        │
+│ Verify via chrome://extensions/         │
+│ If NOT installed:                        │
+│  - Give user path to compiled zip:        │
+│    `packages/extension/.output/`        │
+│    `page-agent-ext-<version>-chrome.zip`  │
+│  - Instruct how to install:              │
+│    1. Open chrome://extensions/          │
+│    2. Enable Developer mode              │
+│    3. Click "Load unpacked"             │
+│    4. Select: packages/extension/.output/ │
+│        `chrome-mv3/`                    │
+└───────────────────────────────────────────┘
+            │
+            ▼
+┌───────────────────────────────────────────┐
+│ 2. Check server on port 18765            │
+│ nc -z 127.0.0.1 18765                     │
+└───────────────────────────────────────────┘
+            │
+       ┌────┴────┐
+       │         │
+  Not Running  Running
+       │         │
+       ▼         │
+┌─────────────┐  │
+│ Start server│  │
+│ npm run     │  │
+│ bridge:server │
+└─────────────┘  │
+       │         │
+       ▼         │
+┌─────────────────────────────────────────┐
+│ Wait 2-3s for init             │
+└─────────────────────────────────┘
+            │
+            ▼
+┌─────────────────────────────────┐
+│ Trigger extension connect       │
+│ BRIDGE_MANUAL_CONNECT           │
+└─────────────────────────────────┘
+            │
+            ▼
+┌─────────────────────────────────┐
+│ Poll for healthy state (max 5s) │
+└─────────────────────────────────┘
+            │
+            ▼
+┌─────────────────────────────────┐
+│ Ready to send commands!        │
+└─────────────────────────────────┘
+```
+
+**Retry logic:**
+- Extension installation: Must instruct user to install before continuing (cannot proceed without extension)
+- Server startup: 1 attempt (auto-start)
+- Connection: 3 retries with 2s delay
+- If all fail: Show error with troubleshooting steps
 
 ## Quick Reference - Available Commands
 
@@ -43,11 +113,55 @@ The Extension Bridge skill enables browser automation through the Page Agent Chr
 
 ## Connection Setup
 
-### Prerequisites
+### Auto-Start Workflow (Skill Entry Point)
 
-1. **Install Extension:** Page Agent Chrome extension installed and enabled
-2. **Start WebSocket Server:** Node server running at `ws://127.0.0.1:18765` (default)
-3. **Verify Connection:** Popup should show "Connected" state
+**Before sending any commands, the skill MUST:**
+
+1. **Check if WebSocket Server is running:**
+   ```bash
+   # Test port 18765 connectivity
+   nc -z 127.0.0.1 18765 || echo "Server not running"
+   ```
+
+2. **If server NOT running - Start it automatically:**
+   ```bash
+   # From project root
+   npm run bridge:server
+   # OR
+   node packages/mcp/bridge-server.js
+   ```
+
+3. **Wait for server ready:**
+   ```
+   Wait 2-3 seconds for server to initialize
+   ```
+
+4. **Trigger extension reconnect:**
+   ```typescript
+   // Send message to extension to connect
+   await chrome.runtime.sendMessage({ type: 'BRIDGE_MANUAL_CONNECT' })
+   ```
+
+5. **Verify connection state:**
+   Poll until bridge shows `healthy` state
+
+6. **Proceed with commands**
+
+### Server Startup Commands
+
+| Environment | Command |
+|-------------|---------|
+| Project root | `npm run bridge:server` |
+| Direct | `node packages/mcp/bridge-server.js` |
+| Development | `npm run dev:bridge` |
+
+**Default Server Config:**
+```
+Host: 127.0.0.1
+Port: 18765
+Protocol: ws://
+Endpoint: ws://127.0.0.1:18765
+```
 
 ### Configuration (via Extension Popup)
 
@@ -58,9 +172,22 @@ Periodic Reconnect: 10s (default)
 ```
 
 **If connection fails:**
-- Click "Connect / Reconnect" button manually
-- Verify server is running at the configured endpoint
-- Check Chrome extension permissions
+1. Skill auto-retries connection up to 3 times with 2s delay
+2. If still fails - Click "Connect / Reconnect" button manually
+3. Verify server is running at the configured endpoint
+4. Check Chrome extension permissions
+
+**Server Troubleshooting:**
+```bash
+# Check if port is in use
+lsof -i :18765
+
+# Kill existing server if needed
+kill -9 <PID>
+
+# Restart server
+npm run bridge:server
+```
 
 ## Command Pattern
 
