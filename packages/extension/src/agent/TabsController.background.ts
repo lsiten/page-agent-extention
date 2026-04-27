@@ -12,121 +12,83 @@ export function handleTabControlMessage(
 	sender: chrome.runtime.MessageSender,
 	sendResponse: (response: unknown) => void
 ): true | undefined {
-	const { action, payload } = message
+	executeTabAction(message.action, message.payload)
+		.then((result) => sendResponse(result))
+		.catch((error) => {
+			sendResponse({ error: error instanceof Error ? error.message : String(error) })
+		})
+	return true // async response
+}
 
-	switch (action as TabAction) {
+export async function executeTabAction(action: TabAction, payload: any): Promise<any> {
+	switch (action) {
 		case 'get_active_tab': {
 			debug('get_active_tab')
-			chrome.tabs
-				.query({ active: true })
-				.then((tabs) => {
-					debug('get_active_tab: success', tabs)
-					sendResponse({ success: true, tab: tabs[0] })
-				})
-				.catch((error) => {
-					sendResponse({ error: error instanceof Error ? error.message : String(error) })
-				})
-			return true // async response
+			const tabs = await chrome.tabs.query({ active: true })
+			debug('get_active_tab: success', tabs)
+			return { success: true, tab: tabs[0] }
 		}
 
 		case 'get_tab_info': {
 			debug('get_tab_info', payload)
-			chrome.tabs
-				.get(payload.tabId)
-				.then((tab) => {
-					debug('get_tab_info: success', tab)
-					sendResponse(tab)
-				})
-				.catch((error) => {
-					sendResponse({ error: error instanceof Error ? error.message : String(error) })
-				})
-			return true // async response
+			const tab = await chrome.tabs.get(payload.tabId)
+			debug('get_tab_info: success', tab)
+			return tab
 		}
 
 		case 'open_new_tab': {
 			debug('open_new_tab', payload)
-			chrome.tabs
-				.create({ url: payload.url, active: false })
-				.then((newTab) => {
-					debug('open_new_tab: success', newTab)
-					sendResponse({ success: true, tabId: newTab.id })
-				})
-				.catch((error) => {
-					sendResponse({ error: error instanceof Error ? error.message : String(error) })
-				})
-			return true // async response
+			const newTab = await chrome.tabs.create({ url: payload.url, active: false })
+			debug('open_new_tab: success', newTab)
+			return { success: true, tabId: newTab.id }
+		}
+
+		case 'switch_to_tab': {
+			debug('switch_to_tab', payload)
+			const tabId = Number(payload.tabId)
+			const tab = await chrome.tabs.update(tabId, { active: true })
+			if (typeof tab.windowId === 'number') {
+				await chrome.windows.update(tab.windowId, { focused: true })
+			}
+			return { success: true, tabId: tab.id }
 		}
 
 		case 'create_tab_group': {
 			debug('create_tab_group', payload)
-			chrome.tabs
-				.group({ tabIds: payload.tabIds, createProperties: { windowId: payload.windowId } })
-				.then((groupId) => {
-					debug('create_tab_group: success', groupId)
-					sendResponse({ success: true, groupId })
-				})
-				.catch((error) => {
-					console.error(PREFIX, 'Failed to create tab group', error)
-					sendResponse({ error: error instanceof Error ? error.message : String(error) })
-				})
-			return true // async response
+			const groupId = await chrome.tabs.group({
+				tabIds: payload.tabIds,
+				createProperties: { windowId: payload.windowId },
+			})
+			debug('create_tab_group: success', groupId)
+			return { success: true, groupId }
 		}
 
 		case 'update_tab_group': {
 			debug('update_tab_group', payload)
-			chrome.tabGroups
-				.update(payload.groupId, payload.properties)
-				.then(() => {
-					sendResponse({ success: true })
-				})
-				.catch((error) => {
-					sendResponse({ error: error instanceof Error ? error.message : String(error) })
-				})
-			return true // async response
+			await chrome.tabGroups.update(payload.groupId, payload.properties)
+			return { success: true }
 		}
 
 		case 'add_tab_to_group': {
 			debug('add_tab_to_group', payload)
-			chrome.tabs
-				.group({ tabIds: payload.tabId, groupId: payload.groupId })
-				.then(() => {
-					sendResponse({ success: true })
-				})
-				.catch((error) => {
-					sendResponse({ error: error instanceof Error ? error.message : String(error) })
-				})
-			return true // async response
+			await chrome.tabs.group({ tabIds: payload.tabId, groupId: payload.groupId })
+			return { success: true }
 		}
 
 		case 'close_tab': {
 			debug('close_tab', payload)
-			chrome.tabs
-				.remove(payload.tabId)
-				.then(() => {
-					sendResponse({ success: true })
-				})
-				.catch((error) => {
-					sendResponse({ error: error instanceof Error ? error.message : String(error) })
-				})
-			return true // async response
+			await chrome.tabs.remove(payload.tabId)
+			return { success: true }
 		}
 
 		case 'get_window_tabs': {
 			debug('get_window_tabs', payload)
-			chrome.tabs
-				.query({ windowId: payload.windowId })
-				.then((tabs) => {
-					sendResponse({ success: true, tabs })
-				})
-				.catch((error) => {
-					sendResponse({ error: error instanceof Error ? error.message : String(error) })
-				})
-			return true
+			const tabs = await chrome.tabs.query({ windowId: payload.windowId })
+			return { success: true, tabs }
 		}
 
 		default:
-			sendResponse({ error: `Unknown action: ${action}` })
-			return
+			return { error: `Unknown action: ${action}` }
 	}
 }
 

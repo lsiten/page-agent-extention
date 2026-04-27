@@ -8,35 +8,47 @@ export function handlePageControlMessage(
 	sender: chrome.runtime.MessageSender,
 	sendResponse: (response: unknown) => void
 ): true | undefined {
-	const PREFIX = '[RemotePageController.background]'
-
-	const debug = console.debug.bind(console, `\x1b[90m${PREFIX}\x1b[0m`)
-
-	const { action, payload, targetTabId } = message
-
-	if (action === 'get_my_tab_id') {
-		debug('get_my_tab_id', sender.tab?.id)
-		sendResponse({ tabId: sender.tab?.id || null })
-		return
-	}
-
-	// proxy to content script
-	chrome.tabs
-		.sendMessage(targetTabId, {
-			type: 'PAGE_CONTROL',
-			action,
-			payload,
-		})
-		.then((result) => {
-			sendResponse(result)
-		})
+	executePageControlAction(
+		message.action,
+		message.payload,
+		message.targetTabId,
+		sender.tab?.id ?? null
+	)
+		.then((result) => sendResponse(result))
 		.catch((error) => {
-			console.error(PREFIX, error)
 			sendResponse({
 				success: false,
 				error: error instanceof Error ? error.message : String(error),
 			})
 		})
+	return true
+}
 
-	return true // async response
+const PREFIX = '[RemotePageController.background]'
+const debug = console.debug.bind(console, `\x1b[90m${PREFIX}\x1b[0m`)
+
+export async function executePageControlAction(
+	action: string,
+	payload: any,
+	targetTabId: number,
+	senderTabId: number | null = null
+): Promise<any> {
+	if (action === 'get_my_tab_id') {
+		debug('get_my_tab_id', senderTabId)
+		return { tabId: senderTabId }
+	}
+
+	try {
+		return await chrome.tabs.sendMessage(targetTabId, {
+			type: 'PAGE_CONTROL',
+			action,
+			payload,
+		})
+	} catch (error) {
+		console.error(PREFIX, error)
+		return {
+			success: false,
+			error: error instanceof Error ? error.message : String(error),
+		}
+	}
 }
