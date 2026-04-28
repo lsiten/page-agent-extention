@@ -138,11 +138,18 @@ export class BridgeClient {
 	 * Initiate a WebSocket connection immediately
 	 */
 	private async connectNow(_reason: ConnectReason): Promise<void> {
+		// Prevent multiple simultaneous connection attempts
 		if (
 			this.ws &&
 			(this.state === 'connecting' || this.state === 'authenticating' || this.state === 'healthy')
 		) {
 			return
+		}
+
+		// Close existing connection if any
+		if (this.ws) {
+			this.ws.close()
+			this.ws = null
 		}
 
 		this.setState('connecting')
