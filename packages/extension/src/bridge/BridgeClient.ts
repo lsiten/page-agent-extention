@@ -1,4 +1,5 @@
 import type { BridgeState } from './BridgeProtocol'
+import { type BridgeCommand, type BridgeResult, handleCommand } from './CommandHandler'
 import { getConnectionConfig, setConnectionConfig } from './ConnectionStore'
 import { getBackoffDelayMs, shouldRunPeriodicReconnect } from './ReconnectPolicy'
 
@@ -37,6 +38,7 @@ export class BridgeClient {
 	private endpoint: string
 	private webSocketFactory: (endpoint: string) => WebSocket
 	private onStateChange?: (state: BridgeState) => void
+	private reconnectOnClose = true // Flag to control reconnection behavior
 
 	constructor(options: BridgeClientOptions) {
 		this.endpoint = options.endpoint
@@ -72,8 +74,22 @@ export class BridgeClient {
 	async start(): Promise<void> {
 		const cfg = await getConnectionConfig()
 		this.endpoint = cfg.endpoint || this.endpoint
+		this.reconnectOnClose = true // Enable reconnection
 		await this.connectNow('startup')
-		await this.startPeriodicReconnect()
+		// Note: No periodic reconnect timer. Auto-reconnect happens via backoff after disconnect.
+	}
+
+	/**
+	 * Handle Service Worker activation - reconnect if disconnected
+	 * Should be called from background script's activate event
+	 */
+	async onServiceWorkerActivate(): Promise<void> {
+		console.log('[BridgeClient] Service Worker activated')
+		if (this.state === 'idle' || this.state === 'failed') {
+			console.log('[BridgeClient] Reconnecting after Service Worker activation')
+			this.reconnectOnClose = true
+			await this.connectNow('startup')
+		}
 	}
 
 	/**
@@ -107,6 +123,9 @@ export class BridgeClient {
 	 * Stop the client, clean up resources and close the connection
 	 */
 	stop(): void {
+		// Disable reconnection before closing
+		this.reconnectOnClose = false
+
 		// Clear periodic reconnect timer
 		if (this.periodicTimer) {
 			globalThis.clearInterval(this.periodicTimer)
@@ -158,9 +177,65 @@ export class BridgeClient {
 		this.ws.onopen = () => {
 			this.reconnectAttempt = 0
 			this.setState('healthy')
+
+			// Send handshake to identify as extension
+			if (this.ws) {
+				this.ws.send(
+					JSON.stringify({
+						type: 'handshake',
+						role: 'extension',
+						ok: true,
+					})
+				)
+			}
 		}
 
-		this.ws.onclose = () => {
+		this.ws.onmessage = async (event) => {
+			try {
+				// Handle Blob data from WebSocket
+				let data: string
+				if (event.data instanceof Blob) {
+					data = await event.data.text()
+				} else {
+					data = event.data
+				}
+
+				const command: BridgeCommand = JSON.parse(data)
+				console.log('[BridgeClient] Received command:', command.action)
+
+				const result: BridgeResult = await handleCommand(command)
+				console.log('[BridgeClient] Sending result:', result.ok ? 'success' : 'error')
+
+				if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+					this.ws.send(JSON.stringify(result))
+				}
+			} catch (error: unknown) {
+				console.error('[BridgeClient] Message handling error:', error)
+			}
+		}
+
+		this.ws.onclose = (event) => {
+			// Check reconnectOnClose flag first
+			if (!this.reconnectOnClose) {
+				console.log('[BridgeClient] Manual close, not reconnecting')
+				this.setState('idle')
+				this.ws = null
+				return
+			}
+
+			// Don't reconnect if closed by server due to new connection (code 4000)
+			// or if closed normally (code 1000)
+			if (event.code === 4000 || event.code === 1000) {
+				console.log(
+					`[BridgeClient] Connection closed (${event.code}: ${event.reason}), not reconnecting`
+				)
+				this.setState('idle')
+				this.ws = null
+				return
+			}
+
+			// Only reconnect on abnormal closure
+			console.log(`[BridgeClient] Abnormal close (${event.code}), will reconnect`)
 			this.setState('failed')
 			this.ws = null
 			void this.scheduleBackoffReconnect()
@@ -191,10 +266,14 @@ export class BridgeClient {
 	 */
 	private async startPeriodicReconnect(): Promise<void> {
 		const cfg = await getConnectionConfig()
+		// Don't start timer if autoReconnectEnabled is false
+		if (!cfg.autoReconnectEnabled) return
 		if (this.periodicTimer) return
 
-		this.periodicTimer = globalThis.setInterval(() => {
-			if (shouldRunPeriodicReconnect(this.state, cfg.autoReconnectEnabled)) {
+		this.periodicTimer = globalThis.setInterval(async () => {
+			// Re-check config each time in case it changed
+			const currentCfg = await getConnectionConfig()
+			if (shouldRunPeriodicReconnect(this.state, currentCfg.autoReconnectEnabled)) {
 				void this.connectNow('periodic')
 			}
 		}, cfg.periodicReconnectSec * 1000)

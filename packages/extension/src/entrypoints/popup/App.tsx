@@ -59,6 +59,22 @@ export default function App() {
 		}
 
 		chrome.runtime.onMessage.addListener(handleMessage)
+
+		// Get current state after listener is registered
+		setTimeout(() => {
+			chrome.runtime
+				.sendMessage({ type: 'BRIDGE_GET_STATE' })
+				.then((response) => {
+					if (response?.ok && response.state) {
+						console.log('[Popup] Current state:', response.state)
+						setStatus(response.state)
+					}
+				})
+				.catch((error) => {
+					console.error('Failed to get bridge state:', error)
+				})
+		}, 100)
+
 		return () => chrome.runtime.onMessage.removeListener(handleMessage)
 	}, [])
 

@@ -43,3 +43,6 @@ package.json.bak
 
 # local worktrees
 .worktrees/
+
+.auto-handle
+.cs-project
