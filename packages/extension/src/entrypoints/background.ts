@@ -11,6 +11,18 @@ export default defineBackground(() => {
 		console.error('[Background] Failed to start bridge runtime', error)
 	})
 
+	// Handle Service Worker activation
+	chrome.runtime.onInstalled.addListener(() => {
+		console.log('[Background] Extension installed/updated')
+		void runtime.onServiceWorkerActivate()
+	})
+
+	// Handle Service Worker startup
+	chrome.runtime.onStartup.addListener(() => {
+		console.log('[Background] Browser started')
+		void runtime.onServiceWorkerActivate()
+	})
+
 	// tab change events
 	setupTabEventsPort()
 
@@ -36,6 +48,9 @@ export default defineBackground(() => {
 					})
 				})
 			return true
+		} else if (message?.type === 'BRIDGE_GET_STATE') {
+			sendResponse({ ok: true, state: runtime.getState() })
+			return true
 		} else if (message.type === 'TAB_CONTROL') {
 			return handleTabControlMessage(message, sender, sendResponse)
 		} else if (message.type === 'PAGE_CONTROL') {
@@ -56,9 +71,6 @@ export default defineBackground(() => {
 			return true
 		}
 	})
-
-	// setup
-	chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {})
 })
 
 async function openOrFocusHubTab(wsPort: number) {

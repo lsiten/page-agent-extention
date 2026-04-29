@@ -1,0 +1,27 @@
+{
+  "name": "mcp-browser-automation",
+  "version": "1.0.0",
+  "description": "MCP server for browser automation via WebSocket connection",
+  "type": "module",
+  "main": "mcp-server.js",
+  "bin": {
+    "mcp-browser-automation": "./mcp-server.js"
+  },
+  "scripts": {
+    "start": "node mcp-server.js",
+    "init": "node scripts/init.cjs"
+  },
+  "keywords": [
+    "mcp",
+    "browser-automation",
+    "websocket",
+    "extension"
+  ],
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.4",
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
